@@ -1,6 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "merman",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Draw Mermaid diagrams inline in Codex replies, with Merman text diagrams for fallback."
 }

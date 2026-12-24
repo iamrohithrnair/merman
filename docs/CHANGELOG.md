@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-24
+
+### Added
+
+- Enable `mermaidImages` in Claude Code to render Mermaid diagrams as PNGs in kitty or Ghostty. Install mermaid-cli on your PATH first. Merman shows text while each image renders and reports missing prerequisites. It reuses images when you resize the terminal and closes the browser after each render.
+- Ask the Codex companion for a PNG export. The local renderer uses mermaid-cli at 2× scale and saves to a new file.
+
+### Changed
+
+- Codex now draws supported Mermaid diagrams inline in the active terminal theme. C4, pie, Gantt and XY diagrams can use Unicode art. HTML export remains available on request. [#16](https://github.com/iamrohithrnair/merman/pull/16)
+
+### Fixed
+
+- Dense C4 diagrams stop searching for routes sooner and list remaining relationships in the legend to keep replies responsive.
+
 ## [0.5.0] - 2026-11-24
 
 ### Added
