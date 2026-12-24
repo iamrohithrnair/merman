@@ -31,7 +31,7 @@
 - Claude Code prints mermaid as source and tool calls as walls of text. merman draws them: real charts and flowcharts, typeset LaTeX math in kitty and Ghostty, colored tables and code, and, if you opt in, quiet tool rows.
 - 16 palettes plus `mono`, and copy buttons on everything.
 - One command to install, `/plugin` to turn it off. Claude Code's own renderer comes back the moment you do.
-- No network calls. It runs a program only when you click `⧉ html` or `▣ png` (the clipboard helper) or turn on LaTeX (RaTeX's renderer).
+- No network calls. It runs a program only when you click `⧉ html` or `▣ png` (the clipboard helper) or enable LaTeX or [Mermaid PNGs](#mermaid-pngs).
 - A full reply renders in about 2 ms; see [Performance](#performance).
 
 ## Install
@@ -89,7 +89,7 @@ For LaTeX math, install RaTeX's renderer and set `latex` to `true`; see [LaTeX m
 
 ### Codex
 
-The Codex companion puts Mermaid diagrams in the reply. Codex CLI draws supported diagrams inline using the active terminal theme. For diagrams such as C4, pie, Gantt, and XY charts, Merman supplies Unicode box art in the reply. You can still ask for an HTML export explicitly.
+The Codex companion puts Mermaid diagrams in the reply. Codex CLI draws supported diagrams inline using the active terminal theme. For diagrams such as C4, pie, Gantt, and XY charts, Merman supplies Unicode box art in the reply. Ask explicitly for an HTML export or a [Mermaid PNG](#mermaid-pngs).
 
 Add the Merman marketplace and install the Codex companion:
 
@@ -199,6 +199,15 @@ Code blocks tagged `mermaid` draw as colored text art:
 | a circle, each slice in its own color, with a legend | one bar per slice, largest first, with its share |
 
 Diagrams too wide for the window, or over 80 lines, stay as code. `mermaidAscii` swaps box-drawing characters for `+ - |`.
+
+### Mermaid PNGs
+
+Install [mermaid-cli](https://github.com/mermaid-js/mermaid-cli) on your PATH with `npm install -g @mermaid-js/mermaid-cli`. It runs headless Chrome. A single PNG can take seconds and hundreds of MB.
+
+- **Claude Code** — Enable `mermaidImages` in `/config` in kitty or Ghostty outside tmux. Text appears first and stays available if rendering fails. Merman runs one job at a time, reuses the PNG at different terminal widths, and uses native Mermaid light or dark styling based on the background. No extra model hints are sent. Turning off `mermaid` disables this feature.
+- **Codex** — Ask for a PNG or run `node integrations/codex/skills/merman/render.mjs --png input.mmd output.png [theme]` with Node.js 22 or newer. Use a new output filename. The default matches `mmdc -s 2`. A dark Merman preset selects Mermaid's dark theme. Normal inline replies do not launch Chrome.
+
+Only use a trusted local installation. Source goes over stdin. Merman skips front matter, initialization directives and common external URL schemes and sets proxy and DNS restrictions for Chrome. These flags do not provide OS-level isolation. Limits are 8,000 characters, 80 lines, 30 seconds and 2 MiB per PNG. Claude keeps up to 8 MiB of encoded images and attempts at most 50 distinct diagram and mode combinations per session. Further diagrams stay as text.
 
 ### Figures
 
@@ -385,6 +394,7 @@ Options sit under `options`, keyed by the plugin's id: `merman@merman`, or `merm
 | `diagramHints` | `true`, `false` | `true` |
 | `rtl` | `auto`, a terminal (`warp`, `kitty`, `apple-terminal`, `iterm`, `ghostty`, `wezterm`, `vscode`, `alacritty`, `windows-terminal`, `gnome`, `konsole`), `off` | `auto` |
 | `mermaid` | `true`, `false` | `true` |
+| `mermaidImages` | `true`, `false` | `false` |
 | `mermaidAscii` | `true`, `false` | `false` |
 | `pieStyle` | `round` (a circle with a legend), `bars` (one bar per slice) | `round` |
 | `latex` | `true`, `false` | `false` |
@@ -441,7 +451,7 @@ To change the code, read [AGENTS.md](AGENTS.md) instead.
 - **What it is:** a Claude Code mod (function hooks in TypeScript) that redraws assistant replies, slash-command output, tool rows (opt-in with `toolRows`), the turn footer and user prompts. It changes how things look, and with `diagramHints` on (the default) it also asks Claude to build a reply around pictures when they make it easier to grasp, with the core on the first screen as a picture or a sentence. The one thing it sends the model is the optional diagram hint below.
 - **Install:** `claude plugin marketplace add iamrohithrnair/merman && claude plugin install merman@merman`, then `/reload-plugins`. Needs Claude Code 2.1.311+. For development, symlink a checkout to `~/.claude/skills/merman` (`$CLAUDE_CONFIG_DIR/skills/merman` when that is set) instead; it loads in place as `merman@skills-dir`.
 - **Configure:** `/merman theme <name>` and `/merman setup` set options at runtime. Every option is a key under `pluginConfigs["merman@merman"].options` (`merman@skills-dir` for a linked checkout) in `~/.claude/settings.json` (or a row in `/config`), then `/reload`. Options and defaults are in the [Configure](#configure) table; the machine-readable source is `userConfig` in [.claude-plugin/plugin.json](.claude-plugin/plugin.json). Color values that don't parse are ignored.
-- **Side effects:** no network. Programs it runs: the `⧉ html` and `▣ png` clipboard helper (`/usr/bin/osascript` on macOS, `powershell.exe` on Windows, `copyq` on Linux for `⧉ html` only, 5 second timeout, 15 on Windows, only on a click), and `ratex-render` while `latex` is on. With `diagramHints` on, it adds about 355 tokens of model-only context (about 410 while `latex` is on) once per conversation, to the first prompt you type or another plugin sends, and again after a compaction drops it, as broken down under [Diagram hints](#diagram-hints).
+- **Side effects:** no network. Programs it runs: the `⧉ html` and `▣ png` clipboard helper (`/usr/bin/osascript` on macOS, `powershell.exe` on Windows, `copyq` on Linux for `⧉ html` only, 5 second timeout, 15 on Windows, only on a click), `ratex-render` while `latex` is on, and `mmdc` for [Mermaid PNGs](#mermaid-pngs). With `diagramHints` on, it adds about 355 tokens of model-only context (about 410 while `latex` is on) once per conversation, to the first prompt you type or another plugin sends, and again after a compaction drops it, as broken down under [Diagram hints](#diagram-hints).
 - **Turning it off:** `"enabled": false`, or disable the plugin in `/plugin`.
 - **For other mods:** `$.merman.markdown({ surface, text, columns })`, typed in [types/index.d.ts](types/index.d.ts). See [Other mods](#other-mods).
 

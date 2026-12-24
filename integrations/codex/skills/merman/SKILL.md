@@ -7,4 +7,6 @@ Put diagrams directly in the final reply. For flowcharts, sequence, state, class
 
 For a diagram the native renderer cannot draw, such as a C4 diagram, pie, Gantt, or XY chart, save only the Mermaid source to a temporary file and run `node <skill-directory>/render.mjs --diagram <input.mmd>`. Put the Unicode output in a top-level `text` fence and keep its whitespace. If Merman cannot draw it, show its Mermaid source and say why.
 
+For PNG requests only, run `node <skill-directory>/render.mjs --png <input.mmd> <new.png> [theme]` (needs `mmdc`). Embed by path or fall back inline.
+
 Only export HTML if the user explicitly asks for it. Run `node <skill-directory>/render.mjs <input.md> [theme] > <output.html>` and link the output. Omit the theme for Catppuccin Mocha. Save to a writable path and ask before overwriting an existing file. The bundled renderer requires Node.js 22 or newer.

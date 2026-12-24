@@ -138,9 +138,9 @@ export const imageFile = (src: string, home: string): { png: string } | { path: 
   return /^[a-z][a-z0-9+.-]*:/i.test(src) ? null : local(src)
 }
 
-export const fitImage = (size: Size, columns: number): Fit => {
-  const aspect = size.width / size.height / CELL_RATIO
-  const wide = Math.max(1, Math.min(255, columns - 2, Math.ceil(size.width / IMAGE_PX_PER_COLUMN)))
-  const rows = Math.max(1, Math.min(IMAGE_MAX_ROWS, Math.round(wide / aspect)))
+export const fitImage = (size: Size, columns: number, ratio = CELL_RATIO, scale = 1): Fit => {
+  const aspect = size.width / size.height / ratio
+  const wide = Math.max(1, Math.min(255, columns - 2, Math.ceil(size.width / IMAGE_PX_PER_COLUMN / scale)))
+  const rows = Math.max(1, Math.min(IMAGE_MAX_ROWS * scale, Math.round(wide / aspect)))
   return { columns: Math.max(1, Math.min(wide, Math.round(rows * aspect))), rows }
 }

@@ -1,4 +1,9 @@
-import { readFileSync, statSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { canRasterize, chromeOptions, MAX_MERMAID_CHARS, mermaidMode, pngCommand } from '../hooks/mmdc.ts'
+import { MAX_IMAGE_BYTES } from '../hooks/latex.ts'
 import { parse } from '../hooks/markdown.ts'
 import { drawDiagrams, mermaidText } from '../hooks/mermaid.tsx'
 import { renderBlocks, width } from '../hooks/render.tsx'
@@ -53,15 +58,45 @@ const html = node => {
   return '<span class="' + flags + '"' + style + '>' + body + '</span>'
 }
 
+const png = process.argv[2] === '--png'
 const diagramOnly = process.argv[2] === '--diagram'
-const [input, theme = 'catppuccin-mocha'] = process.argv.slice(diagramOnly ? 3 : 2)
-if (!input) {
-  process.stderr.write('Usage: node render.mjs <input.md> [theme] or node render.mjs --diagram <input.mmd>\n')
+const [input, theme = 'catppuccin-mocha'] = process.argv.slice(png || diagramOnly ? 3 : 2)
+if (!input || (png && !process.argv[4]?.toLowerCase().endsWith('.png'))) {
+  process.stderr.write('Usage: node render.mjs <input.md> [theme] or node render.mjs --diagram <input.mmd> or node render.mjs --png <input.mmd> <output.png> [theme]\n')
   process.exit(2)
 }
 if (!statSync(input, { throwIfNoEntry: false })?.isFile()) {
   process.stderr.write('Input must be a file.\n')
   process.exit(2)
+}
+
+if (png) {
+  if (statSync(process.argv[4], { throwIfNoEntry: false })) {
+    process.stderr.write('Output already exists.\n')
+    process.exit(1)
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'merman-png-'))
+  try {
+    if (statSync(input).size > MAX_MERMAID_CHARS * 4) throw new Error('Diagram too large')
+    const source = readFileSync(input, 'utf8').trim()
+    if (!canRasterize(source)) throw new Error('Diagram exceeds the limits or includes external content or configuration.')
+    const mode = process.argv[5] ? mermaidMode(resolveStyle({ theme: process.argv[5] }).background) : 'default'
+    writeFileSync(join(dir, 'chrome.json'), chromeOptions)
+    const [command, ...args] = pngCommand(dir, mode)
+    const result = spawnSync(command, args, { input: source, timeout: 30000, stdio: ['pipe', 'ignore', 'ignore'] })
+    if (result.status !== 0) throw new Error('Check mmdc, Chrome and Mermaid syntax')
+    const file = join(dir, 'diagram.png')
+    if (statSync(file).size > MAX_IMAGE_BYTES) throw new Error('PNG too large')
+    const bytes = readFileSync(file)
+    if (bytes.toString('hex', 0, 8) !== '89504e470d0a1a0a') throw new Error('Invalid PNG')
+    writeFileSync(process.argv[4], bytes, { flag: 'wx' })
+  } catch (error) {
+    process.stderr.write(error.code ? 'PNG export failed. Check the input and output paths.\n' : error.message + '\n')
+    process.exitCode = 1
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+  process.exit(process.exitCode ?? 0)
 }
 
 const source = readFileSync(input, 'utf8')

@@ -4,6 +4,7 @@ import type { EngineInterface, PluginOptions, PromptOrigin, Register, RenderElem
 import { clockText, clockZone, promptKey, sentAt, withRecord } from './clock'
 import type { Formula } from './latex'
 import { LATEX_DPR, LATEX_FONT_PX, MAX_IMAGE_BYTES, MAX_PICTURE_BYTES, fitImage, fitsImage, formulaBytes, imageFile, imageOf, keepFormulas, mathOf, padFor, pickFormula, pngSize, ratexColor, renderedOf } from './latex'
+import { canRasterize, chromeOptions, mermaidMode, pngCommand } from './mmdc'
 import type { Block } from './markdown'
 import { nestedBlocks, parse } from './markdown'
 import type { ClipboardBackend, HelperCommand } from './clipboard'
@@ -234,7 +235,7 @@ const mathOfBlocks = async ($: EngineInterface, latex: LatexSession, surface: st
   }))
 }
 
-type Picture = { png: string; width: number; height: number; alt: string }
+type Picture = { png: string; width: number; height: number; alt: string; diagram?: { ratio?: number } }
 
 const pictureOf = async ($: EngineInterface, src: string, home: string): Promise<Omit<Picture, 'alt'> | null> => {
   const file = imageFile(src, home)
@@ -259,21 +260,85 @@ const keepPictures = (wanted: ReadonlySet<string>) => {
   }
 }
 
+type Pngs = {
+  cache: Map<string, Picture | null>
+  work: Promise<void>
+  bytes: number
+  folder?: string
+  unavailable?: boolean
+}
+
+const preparePngs = async ($: EngineInterface, state: Pngs) => {
+  if (state.folder) return state.folder
+  const temp = await $.env.get('TMPDIR') || await $.env.get('TEMP') || '/tmp'
+  const folder = temp.replace(/[\\/]+$/, '') + '/merman-' + crypto.randomUUID()
+  await $.fs.write(folder + '/chrome.json', chromeOptions)
+  state.folder = folder
+  return folder
+}
+
+const cellShape = async ($: EngineInterface) => {
+  const { value } = await $.state.get({ plugin: 'engine', key: 'cellPixels' } as never) as { value?: { width: number; height: number } }
+  return value && value.height > 0 && value.width > 0 ? value.width / value.height : undefined
+}
+
+const rasterize = async ($: EngineInterface, state: Pngs, key: string, source: string, mode: string) => {
+  if (state.unavailable || state.bytes >= MAX_PICTURE_BYTES) return
+  const folder = await preparePngs($, state)
+  const path = folder + '/diagram.png'
+  try {
+    const result = await $.process.run(pngCommand(folder, mode), { stdin: source, timeoutMs: 30000 })
+    if (result.exitCode !== 0) return
+    const image = await pictureOf($, path, '')
+    if (!image || state.bytes + image.png.length > MAX_PICTURE_BYTES) return
+    const ratio = await cellShape($).catch(() => undefined)
+    state.cache.set(key, { ...image, alt: source, diagram: { ratio } })
+    state.bytes += image.png.length
+    $.ui.invalidate('ui.render')
+  } finally {
+    await $.fs.write(path, '')
+  }
+}
+
+const collectPngs = async ($: EngineInterface, probes: Probes, blocks: Block[], pictures: Map<number, Picture>, background?: string) => {
+  for (const [index, block] of blocks.entries()) {
+    if (block.kind !== 'code' || block.isOpen || block.lang.toLowerCase() !== 'mermaid') continue
+    const source = block.lines.join('\n').trim()
+    if (!canRasterize(source)) continue
+    if (!(await (probes.images ??= showsImages($).catch(() => false)))) return
+    const state: Pngs = probes.pngs ??= { cache: new Map(), work: Promise.resolve(), bytes: 0 }
+    const mode = mermaidMode(background)
+    const key = mode + '\n' + source
+    const hit = state.cache.get(key)
+    if (hit) pictures.set(index, hit)
+    if (hit !== undefined || state.unavailable || state.cache.size >= 50) continue
+    state.cache.set(key, null)
+    $.clock.after(0, () => {
+      state.work = state.work.then(() => rasterize($, state, key, source, mode)).catch(() => {
+        state.unavailable = true
+      })
+    })
+  }
+}
+
 const picturesOf = async ($: EngineInterface, style: Style, probes: Probes, surface: string, blocks: Block[]): Promise<Map<number, Picture>> => {
+  const pictures = new Map<number, Picture>()
+  if (surface !== 'terminal') return pictures
+  if (style.mermaidImages) await collectPngs($, probes, blocks, pictures, style.background)
   const images = [...blocks.entries()].flatMap(([i, block]) => {
     const image = imageOf(block)
     return image ? [{ i, ...image }] : []
   })
-  if (surface !== 'terminal' || images.length === 0 || !(await (probes.images ??= showsImages($).catch(() => false)))) return new Map()
+  if (images.length === 0 || !(await (probes.images ??= showsImages($).catch(() => false)))) return pictures
   await locate($, style)
-  const found = await Promise.all(images.map(async ({ i, alt, src }) => {
+  await Promise.all(images.map(async ({ i, alt, src }) => {
     const entry = remember(loaded, src, () => ({ picture: pictureOf($, src, style.home), bytes: 0 }), 50)
     const picture = await entry.picture
     entry.bytes = picture?.png.length ?? 0
-    return picture ? [[i, { ...picture, alt }] as const] : []
+    if (picture) pictures.set(i, { ...picture, alt })
   }))
   keepPictures(new Set(images.map(image => image.src)))
-  return new Map(found.flat())
+  return pictures
 }
 
 const locate = async ($: EngineInterface, style: Style) => {
@@ -291,7 +356,7 @@ const htmlBackend = async ($: EngineInterface): Promise<ClipboardBackend | null>
 
 type LinkReach = { http: boolean; editor: boolean; marks: boolean; files: string | null; paths: boolean }
 
-type Probes = { terminal?: Promise<Terminal | null>; htmlCopy?: Promise<ClipboardBackend | null>; links?: Promise<LinkReach>; images?: Promise<boolean> }
+type Probes = { pngs?: Pngs; terminal?: Promise<Terminal | null>; htmlCopy?: Promise<ClipboardBackend | null>; links?: Promise<LinkReach>; images?: Promise<boolean> }
 
 const terminalEnv = async ($: EngineInterface): Promise<TerminalEnv> => ({
   FORCE_HYPERLINK: await $.env.get('FORCE_HYPERLINK'),
@@ -464,6 +529,9 @@ const copyOut = async ($: EngineInterface, style: Style, content: string, surfac
   return failure ? `Copied as plain text (${failure})` : 'Copied'
 }
 
+const pictureFit = (picture: Picture, columns: number, style: Style) =>
+  picture.diagram ? fitImage(picture, columns - markerRoom(style), picture.diagram.ratio, 2) : fitImage(picture, columns)
+
 const drawMarkdown = ($: EngineInterface, el: ReturnType<EngineInterface['ui']['resolve']>, style: Style, blocks: ReturnType<typeof parse>, columns: number, math: Map<number, Typeset> = new Map(), pictures: Map<number, Picture> = new Map(), reply?: string, open?: string[], notes?: { id: string; press: boolean }, folds?: Map<string, boolean>): RenderElement[] => {
   const { Button } = el
   const copy = (text: string | (() => string), key: string, label = '⧉ copy', rich?: (() => string) | 'png') => {
@@ -485,8 +553,9 @@ const drawMarkdown = ($: EngineInterface, el: ReturnType<EngineInterface['ui']['
       if (picked) drawn.set(i, { element: <Image key={`b${i}`} source={{ png: picked.picture.png }} columns={picked.fit.columns} rows={picked.fit.rows} alt={formula.tex} /> })
     }
     for (const [i, picture] of pictures) {
-      const fit = fitImage(picture, columns)
-      drawn.set(i, { element: <Image key={`b${i}`} source={{ png: picture.png }} columns={fit.columns} rows={fit.rows} alt={picture.alt} /> })
+      const fit = pictureFit(picture, columns, style)
+      const art = drawn.get(i)?.art
+      drawn.set(i, { art, element: <Image key={`b${i}`} source={{ png: picture.png }} columns={fit.columns} rows={fit.rows} alt={picture.alt} /> })
     }
   }
   const tip = notes?.press ? noteTip(blocks, text => void $.ui.toast(text)) : undefined

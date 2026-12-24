@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -48,6 +48,16 @@ try {
   assert.equal(rejected.status, 1)
   assert.equal(rejected.stdout, '')
   assert.match(rejected.stderr, /could not draw/)
+  const output = join(temp, 'image.png')
+  writeFileSync(output, 'keep')
+  const existing = spawnSync(process.execPath, [renderer, '--png', diagram, output], { encoding: 'utf8' })
+  assert.equal(existing.status, 1)
+  assert.match(existing.stderr, /already exists/)
+  assert.equal(readFileSync(output, 'utf8'), 'keep')
+  const missing = spawnSync(process.execPath, [renderer, '--png', diagram, join(temp, 'new.png')], { env: { ...process.env, PATH: temp }, encoding: 'utf8' })
+  assert.equal(missing.status, 1)
+  assert.match(missing.stderr, /mmdc/)
+  assert.equal(missing.stdout, '')
   console.log('Codex renderer supports terminal diagram fallback and safe HTML export')
 } finally {
   rmSync(temp, { recursive: true, force: true })

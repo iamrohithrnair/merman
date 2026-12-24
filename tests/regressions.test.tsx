@@ -360,6 +360,8 @@ test('the help screen shows every element merman draws', async () => {
   expect(showcaseText(Object.keys(PRESETS))).toContain('`clock`')
   expect(showcaseText(Object.keys(PRESETS))).toContain('`clockTimeZone`')
   expect(helpText(Object.keys(PRESETS))).toContain('`clockTimeZone`')
+  expect(showcaseText([])).toContain('`mermaidImages`')
+  expect(helpText([])).toContain('`mermaidImages`')
   expect(showcaseText([])).toContain('⧉ html')
   expect(showcaseText([])).toContain('`▣ png`')
   expect(showcaseText([])).toContain('src/app.ts:42, and Windows paths like C:\\work\\plan.md')

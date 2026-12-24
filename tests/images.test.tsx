@@ -139,3 +139,79 @@ test('the demo carries an image sample', async () => {
   const blocks = parse(showcaseText([]), { numbers: false, paths: false })
   expect(blocks.some(b => b.kind === 'paragraph' && b.inline.length === 1 && b.inline[0]!.kind === 'image')).toBe(true)
 })
+
+const graph = 'flowchart LR\n  One --> Two'
+const fence = (body: string) => '```mermaid\n' + body + '\n```'
+
+const localCli = (on: On, exitCode = 0) => {
+  const outputs: Record<string, string> = {}
+  const calls: string[] = []
+  files(on, outputs)
+  on('fs.write', (_, e) => {
+    if (e.text === '') delete outputs[e.path]
+    return { value: undefined }
+  })
+  on('process.run', (_, e) => {
+    const name = e.argv[e.argv.indexOf('--output') + 1]!
+    if (e.argv[0] === 'mmdc' && e.argv.includes('-') && !e.argv.includes(graph)) {
+      calls.push(e.init?.stdin ?? '')
+      outputs[name.replace(/\\/g, '/').replace(/^[A-Za-z]:/, '')] = PNG_160x80
+    }
+    return { value: { exitCode, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  return calls
+}
+
+test('Mermaid PNGs use stdin and reuse the same image across blocks and terminal widths', { options: { mermaidImages: true } }, async ($, on) => {
+  mock.env(on, { ...KITTY, TMPDIR: '/tmp' })
+  const clock = mock.clock(on)
+  const calls = localCli(on)
+  const text = [fence(graph), fence(graph)].join('\n\n')
+  const ui = await $.ui.mount(reply(text))
+  expect(await ui.find({ type: 'Image' })).toBeUndefined()
+  await clock.settle()
+  expect((await ui.findAll({ type: 'Image' })).map(node => node.props.alt)).toEqual([graph, graph])
+  await ui.unmount()
+  const resized = await $.ui.mount({ ...reply(text), viewport: { columns: 55, rows: 40 } })
+  await clock.settle()
+  expect((await resized.find({ type: 'Image' }))?.props.source).toEqual({ png: PNG_160x80 })
+  expect(calls).toEqual([graph])
+  await resized.unmount()
+})
+
+test('a failed PNG keeps text and is not retried on redraw', { options: { mermaidImages: true } }, async ($, on) => {
+  mock.env(on, KITTY)
+  const clock = mock.clock(on)
+  const calls = localCli(on, 1)
+  for (let i = 0; i < 2; i++) {
+    const ui = await $.ui.mount(reply(fence(graph)))
+    await clock.settle()
+    expect(await ui.find({ type: 'Image' })).toBeUndefined()
+    expect(await ui.find({ text: /One/ })).toBeDefined()
+    await ui.unmount()
+  }
+  expect(calls).toEqual([graph])
+})
+
+for (const [name, options, term, text] of [
+  ['default', {}, KITTY, fence(graph)],
+  ['disabled', { mermaid: false, mermaidImages: true }, KITTY, fence(graph)],
+  ['text terminal', { mermaidImages: true }, { TERM: 'dumb' }, fence(graph)],
+  ['streaming', { mermaidImages: true }, KITTY, '```mermaid\n' + graph],
+  ['external content', { mermaidImages: true }, KITTY, fence(graph + '\nclick One "https://example.org"')],
+  ['oversized', { mermaidImages: true }, KITTY, fence('a'.repeat(8001))],
+] as const) {
+  test('Mermaid stays local without a renderer process for ' + name, { options }, async ($, on) => {
+    mock.env(on, term)
+    const clock = mock.clock(on)
+    const calls = localCli(on)
+    const ui = await $.ui.mount(reply(text))
+    await clock.settle()
+    expect(calls).toEqual([])
+    await ui.unmount()
+  })
+}
+
+test('scaled Mermaid PNGs fit the actual cell aspect ratio', () => {
+  expect(fitImage({ width: 800, height: 400 }, 90, 0.6, 2)).toEqual({ columns: 40, rows: 12 })
+})

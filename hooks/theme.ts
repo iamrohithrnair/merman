@@ -35,6 +35,7 @@ export type Style = {
   highlightNumbers: boolean
   highlightPaths: boolean
   mermaid: boolean
+  mermaidImages: boolean
   mermaidAscii: boolean
   copyButtons: boolean
   copyButtonStyle: 'inline' | 'hover'
@@ -94,6 +95,7 @@ export const resolveStyle = (options: PluginOptions): Style => {
     highlightNumbers: options.highlightNumbers !== false,
     highlightPaths: options.highlightPaths !== false,
     mermaid: options.mermaid !== false,
+    mermaidImages: options.mermaid !== false && options.mermaidImages === true,
     mermaidAscii: options.mermaidAscii === true,
     copyButtons: options.copyButtons !== false,
     copyButtonStyle: pick(options.copyButtonStyle, ['inline', 'hover'] as const, 'inline'),
