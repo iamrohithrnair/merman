@@ -30,7 +30,7 @@ const SOLID = 1
 const BORDER = 2
 const CELLS = 120000
 const HUG = 5
-const POPS = 1000000
+const POPS = 250000
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const
 const ARROWS = ['►', '◄', '▼', '▲']
@@ -323,9 +323,10 @@ const explore = (c: Canvas, s: Scratch, starts: Port[], to: Rect, shared: number
 
 const search = (c: Canvas, from: Rect, to: Rect, shared: number): Route | null => {
   const s = scratchOf(c)
+  if (s.pops >= POPS) return null
   const starts = portsOf(c, from)
   const goals = portsOf(c, to)
-  if (s.pops >= POPS || !starts.length || !goals.length) return null
+  if (!starts.length || !goals.length) return null
   for (const g of goals) s.arrive[g.y * c.w + g.x] = (g.d ^ 1) + 1
   const k = explore(c, s, starts, to, shared)
   for (const g of goals) s.arrive[g.y * c.w + g.x] = 0

@@ -13,3 +13,6 @@ updates:
     cooldown:
       default-days: 14
       semver-major-days: 30
+    ignore:
+      - dependency-name: "@biomejs/biome"
+        update-types: ["version-update:semver-patch"]
