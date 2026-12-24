@@ -56,7 +56,7 @@ try {
   assert.equal(readFileSync(output, 'utf8'), 'keep')
   const missing = spawnSync(process.execPath, [renderer, '--png', diagram, join(temp, 'new.png')], { env: { ...process.env, PATH: temp }, encoding: 'utf8' })
   assert.equal(missing.status, 1)
-  assert.match(missing.stderr, /mmdc/)
+  assert.match(missing.stderr, /npm install -g @mermaid-js\/mermaid-cli/)
   assert.equal(missing.stdout, '')
   console.log('Codex renderer supports terminal diagram fallback and safe HTML export')
 } finally {

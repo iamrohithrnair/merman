@@ -4,7 +4,7 @@ import type { EngineInterface, PluginOptions, PromptOrigin, Register, RenderElem
 import { clockText, clockZone, promptKey, sentAt, withRecord } from './clock'
 import type { Formula } from './latex'
 import { LATEX_DPR, LATEX_FONT_PX, MAX_IMAGE_BYTES, MAX_PICTURE_BYTES, fitImage, fitsImage, formulaBytes, imageFile, imageOf, keepFormulas, mathOf, padFor, pickFormula, pngSize, ratexColor, renderedOf } from './latex'
-import { canRasterize, chromeOptions, mermaidMode, pngCommand } from './mmdc'
+import { canRasterize, chromeOptions, mermaidMode, pngCommand, pngFailure } from './mmdc'
 import type { Block } from './markdown'
 import { nestedBlocks, parse } from './markdown'
 import type { ClipboardBackend, HelperCommand } from './clipboard'
@@ -266,6 +266,7 @@ type Pngs = {
   bytes: number
   folder?: string
   unavailable?: boolean
+  warned?: string
 }
 
 const preparePngs = async ($: EngineInterface, state: Pngs) => {
@@ -282,16 +283,26 @@ const cellShape = async ($: EngineInterface) => {
   return value && value.height > 0 && value.width > 0 ? value.width / value.height : undefined
 }
 
+const pngNotice = async ($: EngineInterface, state: Pngs, failure: ReturnType<typeof pngFailure>) => {
+  if (failure.stop) state.unavailable = true
+  if (state.warned === failure.message) return
+  state.warned = failure.message
+  await $.ui.toast(failure.message + ' Showing text.')
+}
+
 const rasterize = async ($: EngineInterface, state: Pngs, key: string, source: string, mode: string) => {
   if (state.unavailable || state.bytes >= MAX_PICTURE_BYTES) return
   const folder = await preparePngs($, state)
   const path = folder + '/diagram.png'
   try {
-    const result = await $.process.run(pngCommand(folder, mode), { stdin: source, timeoutMs: 30000 })
-    if (result.exitCode !== 0) return
+    const result = await $.process.run(pngCommand(folder, mode), { stdin: source, timeoutMs: 30000 }).catch(error => pngFailure(String(error), true))
+    if ('message' in result) return pngNotice($, state, result)
+    if (result.exitCode !== 0) return pngNotice($, state, pngFailure(result.stderr))
     const image = await pictureOf($, path, '')
-    if (!image || state.bytes + image.png.length > MAX_PICTURE_BYTES) return
+    if (!image) return pngNotice($, state, { message: 'No readable Mermaid PNG under 2 MiB was produced.', stop: false })
+    if (state.bytes + image.png.length > MAX_PICTURE_BYTES) return pngNotice($, state, { message: 'Mermaid PNG cache is full.', stop: true })
     const ratio = await cellShape($).catch(() => undefined)
+    if (state.unavailable) return
     state.cache.set(key, { ...image, alt: source, diagram: { ratio } })
     state.bytes += image.png.length
     $.ui.invalidate('ui.render')
@@ -300,13 +311,23 @@ const rasterize = async ($: EngineInterface, state: Pngs, key: string, source: s
   }
 }
 
+const pngSession = async ($: EngineInterface, probes: Probes) => {
+  const state: Pngs = probes.pngs ??= { cache: new Map(), work: Promise.resolve(), bytes: 0 }
+  if (await (probes.images ??= showsImages($).catch(() => false))) return state
+  if (!state.unavailable) {
+    state.unavailable = true
+    $.clock.after(0, () => $.ui.toast('Mermaid PNG display unavailable. Try kitty or Ghostty outside tmux. Showing text.'))
+  }
+  return null
+}
+
 const collectPngs = async ($: EngineInterface, probes: Probes, blocks: Block[], pictures: Map<number, Picture>, background?: string) => {
   for (const [index, block] of blocks.entries()) {
     if (block.kind !== 'code' || block.isOpen || block.lang.toLowerCase() !== 'mermaid') continue
     const source = block.lines.join('\n').trim()
     if (!canRasterize(source)) continue
-    if (!(await (probes.images ??= showsImages($).catch(() => false)))) return
-    const state: Pngs = probes.pngs ??= { cache: new Map(), work: Promise.resolve(), bytes: 0 }
+    const state = await pngSession($, probes)
+    if (!state) return
     const mode = mermaidMode(background)
     const key = mode + '\n' + source
     const hit = state.cache.get(key)
@@ -314,9 +335,8 @@ const collectPngs = async ($: EngineInterface, probes: Probes, blocks: Block[], 
     if (hit !== undefined || state.unavailable || state.cache.size >= 50) continue
     state.cache.set(key, null)
     $.clock.after(0, () => {
-      state.work = state.work.then(() => rasterize($, state, key, source, mode)).catch(() => {
-        state.unavailable = true
-      })
+      state.work = state.work.then(() => rasterize($, state, key, source, mode))
+        .catch(() => pngNotice($, state, { message: 'Could not prepare or read the Mermaid PNG. Check temporary file access.', stop: true }))
     })
   }
 }
@@ -869,6 +889,15 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     pathChecks.asked = new Set(pathChecks.found)
     return done
+  })
+
+  on('session.end', (_, e, next) => {
+    if (probes.pngs) {
+      probes.pngs.unavailable = true
+      probes.pngs.cache.clear()
+      delete probes.pngs
+    }
+    return next(e)
   })
 
   on('session.start', async ($, e, next) => {

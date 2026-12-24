@@ -202,7 +202,9 @@ Diagrams too wide for the window, or over 80 lines, stay as code. `mermaidAscii`
 
 ### Mermaid PNGs
 
-Install [mermaid-cli](https://github.com/mermaid-js/mermaid-cli) on your PATH with `npm install -g @mermaid-js/mermaid-cli`. It runs headless Chrome. A single PNG can take seconds and hundreds of MB.
+Install [mermaid-cli](https://github.com/mermaid-js/mermaid-cli) on your PATH with `npm install -g @mermaid-js/mermaid-cli`. It runs headless Chrome. A single PNG can take seconds and hundreds of MB. The browser runs only during rendering. Claude retains the PNG for redraws and clears the cache when the session ends. Codex writes the file and exits.
+
+The first requested render checks the actual renderer and browser without a separate startup probe. If it fails, Claude shows a notice and keeps the text. Codex reports the error on stderr. Check `node --version` and `mmdc --version` in the environment that runs Merman. If Puppeteer cannot locate its browser, check its browser installation or set `PUPPETEER_EXECUTABLE_PATH` to a working Chrome executable. Restart the session after fixing a missing prerequisite. Invalid diagrams do not disable later renders.
 
 - **Claude Code** — Enable `mermaidImages` in `/config` in kitty or Ghostty outside tmux. Text appears first and stays available if rendering fails. Merman runs one job at a time, reuses the PNG at different terminal widths, and uses native Mermaid light or dark styling based on the background. No extra model hints are sent. Turning off `mermaid` disables this feature.
 - **Codex** — Ask for a PNG or run `node integrations/codex/skills/merman/render.mjs --png input.mmd output.png [theme]` with Node.js 22 or newer. Use a new output filename. The default matches `mmdc -s 2`. A dark Merman preset selects Mermaid's dark theme. Normal inline replies do not launch Chrome.

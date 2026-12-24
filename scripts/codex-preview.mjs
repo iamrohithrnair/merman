@@ -1,8 +1,8 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, copyFileSync, openSync, readSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { canRasterize, chromeOptions, MAX_MERMAID_CHARS, mermaidMode, pngCommand } from '../hooks/mmdc.ts'
+import { canRasterize, chromeOptions, MAX_MERMAID_CHARS, mermaidMode, pngCommand, pngFailure } from '../hooks/mmdc.ts'
 import { MAX_IMAGE_BYTES } from '../hooks/latex.ts'
 import { parse } from '../hooks/markdown.ts'
 import { drawDiagrams, mermaidText } from '../hooks/mermaid.tsx'
@@ -83,13 +83,20 @@ if (png) {
     const mode = process.argv[5] ? mermaidMode(resolveStyle({ theme: process.argv[5] }).background) : 'default'
     writeFileSync(join(dir, 'chrome.json'), chromeOptions)
     const [command, ...args] = pngCommand(dir, mode)
-    const result = spawnSync(command, args, { input: source, timeout: 30000, stdio: ['pipe', 'ignore', 'ignore'] })
-    if (result.status !== 0) throw new Error('Check mmdc, Chrome and Mermaid syntax')
+    const result = spawnSync(command, args, { input: source, timeout: 30000, stdio: ['pipe', 'ignore', 'pipe'], encoding: 'utf8', maxBuffer: 65536 })
+    if (result.error) throw new Error(pngFailure(result.error.code ?? '', true).message)
+    if (result.status !== 0) throw new Error(pngFailure(result.stderr).message)
     const file = join(dir, 'diagram.png')
     if (statSync(file).size > MAX_IMAGE_BYTES) throw new Error('PNG too large')
-    const bytes = readFileSync(file)
-    if (bytes.toString('hex', 0, 8) !== '89504e470d0a1a0a') throw new Error('Invalid PNG')
-    writeFileSync(process.argv[4], bytes, { flag: 'wx' })
+    const header = Buffer.alloc(8)
+    const fd = openSync(file, 'r')
+    try {
+      readSync(fd, header)
+    } finally {
+      closeSync(fd)
+    }
+    if (header.toString('hex') !== '89504e470d0a1a0a') throw new Error('Invalid PNG')
+    copyFileSync(file, process.argv[4], constants.COPYFILE_EXCL)
   } catch (error) {
     process.stderr.write(error.code ? 'PNG export failed. Check the input and output paths.\n' : error.message + '\n')
     process.exitCode = 1

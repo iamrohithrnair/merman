@@ -1,6 +1,8 @@
 import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
+import { chromeOptions } from '../hooks/mmdc'
+import { recordToasts, runResult } from './clipboard-env'
 import { showcaseText } from '../hooks/help'
 import { fitImage, imageFile } from '../hooks/latex'
 import { parse } from '../hooks/markdown'
@@ -214,4 +216,57 @@ for (const [name, options, term, text] of [
 
 test('scaled Mermaid PNGs fit the actual cell aspect ratio', () => {
   expect(fitImage({ width: 800, height: 400 }, 90, 0.6, 2)).toEqual({ columns: 40, rows: 12 })
+})
+
+for (const [reason, expected] of [
+  ['spawn mmdc ENOENT', /npm install -g @mermaid-js\/mermaid-cli/],
+  ['spawn mmdc EACCES', /permissions/],
+  ['Error: Could not find chrome-headless-shell (ver. 158)', /PUPPETEER_EXECUTABLE_PATH/],
+  ['Error: Failed to launch the browser process', /could not launch Chrome/],
+  ['env: node: No such file or directory', /Node.js/],
+] as const) {
+  test('Mermaid reports one prerequisite failure for ' + reason, { options: { mermaidImages: true } }, async ($, on) => {
+    mock.env(on, KITTY)
+    const clock = mock.clock(on)
+    const notices = recordToasts(on)
+    let attempts = 0
+    on('fs.write', () => ({ value: undefined }))
+    on('process.run', () => {
+      attempts++
+      return reason.startsWith('spawn') ? { deny: reason } : runResult(1, reason)
+    })
+    const ui = await $.ui.mount(reply(fence(graph) + '\n\n' + fence(graph + ' --> Three')))
+    await clock.settle()
+    expect(attempts).toBe(1)
+    expect(notices.length).toBe(1)
+    expect(notices[0]).toMatch(expected)
+    expect(await ui.find({ text: /Three/ })).toBeDefined()
+    await ui.unmount()
+  })
+}
+
+test('a Mermaid syntax error does not disable the next diagram or echo stderr', { options: { mermaidImages: true } }, async ($, on) => {
+  mock.env(on, KITTY)
+  const clock = mock.clock(on)
+  const notices = recordToasts(on)
+  let attempts = 0
+  on('fs.write', () => ({ value: undefined }))
+  on('process.run', () => {
+    attempts++
+    return runResult(1, 'Error: Parse error on line 1: private label')
+  })
+  const ui = await $.ui.mount(reply(fence(graph) + '\n\n' + fence(graph + ' --> Three')))
+  await clock.settle()
+  expect(attempts).toBe(2)
+  expect(notices.length).toBe(1)
+  expect(notices[0]).toMatch(/syntax/)
+  expect(notices[0]).not.toContain('private label')
+  await ui.unmount()
+})
+
+test('the browser uses a pipe tied to the renderer and skips the startup tab', () => {
+  const launch = JSON.parse(chromeOptions)
+  expect(launch.pipe).toBe(true)
+  expect(launch.waitForInitialPage).toBe(false)
+  expect(launch.args).toContain('--no-startup-window')
 })
