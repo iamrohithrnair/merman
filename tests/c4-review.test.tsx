@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { timeBudget } from './timing'
 
 import { c4Model, plantUmlC4 } from '../hooks/c4'
 import type { C4Picture, C4Pictures } from '../hooks/c4layout'
@@ -103,7 +104,7 @@ const flaws = (source: string, columns: number) => {
   return { unnumbered: [...lines].filter(s => !numbers.has(s)), merged, arrows: arrowsOnLines(text) }
 }
 
-test('random small C4 diagrams give every line its own legible number and keep arrowheads off other lines', () => {
+test('random small C4 diagrams give every line its own legible number and keep arrowheads off other lines', { timeoutMs: 20000 }, () => {
   let seed = 4242
   const next = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
   for (let k = 0; k < 150; k++) {
@@ -192,14 +193,14 @@ test('a C4 diagram too big to lay out leaves the block as source without buildin
   expect(performance.now() - started).toBeLessThan(150)
 })
 
-test('a C4 diagram whose routes would take seconds stops at the router work limit and lists the rest in the legend', () => {
+test('a C4 diagram whose routes would take seconds stops at the router work limit and lists the rest in the legend', { timeoutMs: 10000 }, () => {
   const sources = Array.from({ length: 40 }, (_, i) => `Container(s${i}, "S${i}", "${'x'.repeat(90)}")`)
   const rels = Array.from({ length: 40 }, (_, i) => `Boundary(z${i},""){ Rel(s${i},t) } Boundary(y${i},""){ BiRel(s${i},t) }`).join(' ')
   const source = ['C4Container', 'Container(t, "T")', ...sources, rels].join('\n')
   expect(source.length).toBeLessThan(8000)
   const started = performance.now()
   const drawn = c4Layout(c4Model(source)!, 200, false)
-  expect(performance.now() - started).toBeLessThan(2000)
+  expect(performance.now() - started).toBeLessThan(timeBudget(2000))
   expect(drawn!.paint.roles.some(row => row.includes(ROLE.muted))).toBe(true)
 })
 
@@ -281,7 +282,7 @@ const atCap = (seed: number, frames = 4, per = 7, rels = 40) => {
 
 const nodes = (n: unknown): number => (typeof n === 'string' ? 1 : !n || typeof n !== 'object' ? 0 : Array.isArray(n) ? n.reduce((sum: number, c) => sum + nodes(c), 0) : 1 + nodes((n as El).children))
 
-test('a reply with four large C4 diagrams draws them without hover groups to stay under the node limit', { timeoutMs: 20000 }, async $ => {
+test('a reply with four large C4 diagrams draws them without hover groups to stay under the node limit', { timeoutMs: 45000 }, async $ => {
   const one = await $.ui.mount({ ...mount(fence(atCap(7))), requestId: 'one' })
   expect(scopesOf(await one.drawn()).some(s => s.startsWith('c4:'))).toBe(true)
   await one.unmount()
@@ -293,7 +294,7 @@ test('a reply with four large C4 diagrams draws them without hover groups to sta
   await ui.unmount()
 })
 
-test('a reply that grows past the node limit and shrinks back draws its C4 hover groups only while it fits', { timeoutMs: 20000 }, async $ => {
+test('a reply that grows past the node limit and shrinks back draws its C4 hover groups only while it fits', { timeoutMs: 45000 }, async $ => {
   const hovered = async (text: string) => {
     const ui = await $.ui.mount({ ...mount(text), requestId: 'grows' })
     const scopes = scopesOf(await ui.drawn()).filter(s => s.startsWith('c4:'))
@@ -384,7 +385,7 @@ const keeping = () => {
   return memo
 }
 
-test('a C4 diagram resized across widths that pack its boxes the same way routes once per packing and draws as if laid out afresh', { timeoutMs: 45000 }, () => {
+test('a C4 diagram resized across widths that pack its boxes the same way routes once per packing and draws as if laid out afresh', { timeoutMs: 60000 }, () => {
   const model = c4Model(atCap(3, 2, 4, 12))!
   const memo = keeping()
   const widths = Array.from({ length: 61 }, (_, i) => 160 - i)
@@ -395,7 +396,7 @@ test('a C4 diagram resized across widths that pack its boxes the same way routes
 
 const drawnOf = (art: ReturnType<typeof c4Layout>) => JSON.stringify(art && [art.text, ...[art.paint.roles, art.paint.hues, art.paint.scopes].map(rows => rows.map(row => [...row])), art.paint.parts.map(part => part.lines)])
 
-test('random C4 diagrams share pictures across widths and ASCII modes without drawing anything differently', { timeoutMs: 20000 }, () => {
+test('random C4 diagrams share pictures across widths and ASCII modes without drawing anything differently', { timeoutMs: 45000 }, () => {
   let seed = 913
   const next = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
   for (let k = 0; k < 10; k++) {

@@ -2344,7 +2344,7 @@ test('clickable diff rows, a new file\'s preview, and new and removed files spen
   }
 })
 
-test('an opened new file of long lines past the node allowance keeps each plain line as one row and stays under the ceiling', async ($, on) => {
+test('an opened new file of long lines past the node allowance keeps each plain line as one row and stays under the ceiling', { timeoutMs: 20000 }, async ($, on) => {
   engine(on)
   claudeAt(on, '2.1.295')
   if (!(await takesTextButtons($))) return

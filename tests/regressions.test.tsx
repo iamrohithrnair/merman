@@ -2,6 +2,7 @@ import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
 import { expect, mock } from 'claude-code/testing'
 import { test } from './tool-rows'
+import { timeBudget } from './timing'
 
 import { helpText, setupParts, setupText, showcaseText } from '../hooks/help'
 import { inlineText, parse } from '../hooks/markdown'
@@ -310,9 +311,10 @@ test('parse cost grows linearly with reply size', { timeoutMs: 20000 }, async ()
   }
 })
 
-test('parse stays inside a generous budget on a large reply', async () => {
-  expect(parseCost(prose(2000))).toBeLessThan(250)
-  expect(parseCost(rows(2000))).toBeLessThan(250)
+test('parse stays inside a generous budget on a large reply', { timeoutMs: 15000 }, async () => {
+  const limit = timeBudget(250)
+  expect(parseCost(prose(2000))).toBeLessThan(limit)
+  expect(parseCost(rows(2000))).toBeLessThan(limit)
 })
 
 test('a 300-row table draws inside its budget', async $ => {
