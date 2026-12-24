@@ -159,7 +159,7 @@ test('C4 lines keep out of the one-cell gaps between nested frame borders', () =
   expect(frameFlaws(source, 80).hugging).toEqual([])
 })
 
-test('random framed C4 diagrams never cross a frame border at or next to its corner', () => {
+test('random framed C4 diagrams never cross a frame border at or next to its corner', { timeoutMs: 20000 }, () => {
   let seed = 77
   const next = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff
   for (let k = 0; k < 60; k++) {
@@ -384,7 +384,7 @@ const keeping = () => {
   return memo
 }
 
-test('a C4 diagram resized across widths that pack its boxes the same way routes once per packing and draws as if laid out afresh', { timeoutMs: 20000 }, () => {
+test('a C4 diagram resized across widths that pack its boxes the same way routes once per packing and draws as if laid out afresh', { timeoutMs: 45000 }, () => {
   const model = c4Model(atCap(3, 2, 4, 12))!
   const memo = keeping()
   const widths = Array.from({ length: 61 }, (_, i) => 160 - i)

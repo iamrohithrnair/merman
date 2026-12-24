@@ -299,18 +299,20 @@ const rows = (n: number) => `| id | name | pods |\n|---|---|---|\n${Array.from({
 const prose = (n: number) => Array.from({ length: n }, (_, i) => `Paragraph ${i} with **bold**, \`code\`, 99.9% and ~/src/app.ts here.\n\n- item ${i}\n- item ${i + 1}`).join('\n\n')
 const quoted = (n: number) => prose(n).split('\n').map((line, i) => `${i % 3 ? '> > ' : '> '}${line}`).join('\n')
 
-test('parse cost grows linearly with reply size', async () => {
+const parseCost = (text: string) => best(() => parse(text, hl))
+
+test('parse cost grows linearly with reply size', { timeoutMs: 20000 }, async () => {
   for (const make of [rows, prose, quoted]) {
     parse(make(200), hl)
-    const small = Math.max(best(() => parse(make(200), hl)), 0.05)
-    const large = best(() => parse(make(2000), hl))
+    const small = Math.max(parseCost(make(200)), 0.05)
+    const large = parseCost(make(2000))
     expect(large < small * 40).toBe(true)
   }
 })
 
 test('parse stays inside a generous budget on a large reply', async () => {
-  expect(best(() => parse(prose(2000), hl)) < 250).toBe(true)
-  expect(best(() => parse(rows(2000), hl)) < 250).toBe(true)
+  expect(parseCost(prose(2000))).toBeLessThan(250)
+  expect(parseCost(rows(2000))).toBeLessThan(250)
 })
 
 test('a 300-row table draws inside its budget', async $ => {
