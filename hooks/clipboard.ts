@@ -163,6 +163,9 @@ const ascii = (json: string): string =>
 const powershell = (systemRoot: string | undefined, script: string) =>
   [`${systemRoot}\\System32\\WindowsPowerShell\\v1.0\\powershell.exe`, '-NoProfile', '-NonInteractive', '-STA', '-Command', script]
 
+export const jxa = (script: string): string[] =>
+  ['/usr/bin/osascript', '-l', 'JavaScript', ...script.split('\n').flatMap(line => ['-e', line])]
+
 export type HelperCommand = { stdin: string; argv: string[]; failure: string }
 
 export const clipboardCommand = (backend: ClipboardBackend, html: string, text: string, systemRoot?: string): HelperCommand => backend === 'windows'
@@ -174,7 +177,7 @@ export const clipboardCommand = (backend: ClipboardBackend, html: string, text: 
   : {
     stdin: JSON.stringify({ html, text }),
     ...backend === 'macos'
-      ? { argv: ['/usr/bin/osascript', '-l', 'JavaScript', '-e', MAC_TABLE_COPY], failure: 'macOS clipboard helper failed' }
+      ? { argv: jxa(MAC_TABLE_COPY), failure: 'macOS clipboard helper failed' }
       : { argv: ['copyq', 'eval', LINUX_TABLE_COPY, '-'], failure: 'CopyQ failed; install and start CopyQ in the graphical session' },
   }
 
@@ -201,5 +204,5 @@ export const imageCommand = (backend: ClipboardBackend, text: string, colors: { 
   const json = JSON.stringify({ lines, columns: Math.max(0, ...text.split('\n').map(width)), foreground: readable(rgbOf(colors.foreground, [0, 0, 0]), background), background })
   return backend === 'windows'
     ? { stdin: ascii(json), argv: powershell(systemRoot, WIN_IMAGE_COPY), failure: 'Windows image helper failed' }
-    : { stdin: json, argv: ['/usr/bin/osascript', '-l', 'JavaScript', '-e', MAC_IMAGE_COPY], failure: 'macOS image helper failed' }
+    : { stdin: json, argv: jxa(MAC_IMAGE_COPY), failure: 'macOS image helper failed' }
 }

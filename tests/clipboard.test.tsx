@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { LINUX_TABLE_COPY, MAC_IMAGE_COPY, MAC_TABLE_COPY, WIN_IMAGE_COPY, WIN_TABLE_COPY, imageCommand } from '../hooks/clipboard'
+import { LINUX_TABLE_COPY, MAC_IMAGE_COPY, MAC_TABLE_COPY, WIN_IMAGE_COPY, WIN_TABLE_COPY, imageCommand, jxa } from '../hooks/clipboard'
 import { PRESET_BACKGROUNDS } from '../hooks/presets'
 import { clipboardEnv, recordCopies, recordToasts, runResult, startSession } from './clipboard-env'
 
@@ -15,7 +15,7 @@ const mount = {
 }
 
 const backends = {
-  macos: { platform: 'macos', env: {}, argv: ['/usr/bin/osascript', '-l', 'JavaScript', '-e', MAC_TABLE_COPY] },
+  macos: { platform: 'macos', env: {}, argv: jxa(MAC_TABLE_COPY) },
   wayland: { platform: 'other', env: { WAYLAND_DISPLAY: 'wayland-0', DISPLAY: ':0' }, argv: ['copyq', 'eval', LINUX_TABLE_COPY, '-'] },
   x11: { platform: 'other', env: { DISPLAY: ':0' }, argv: ['copyq', 'eval', LINUX_TABLE_COPY, '-'] },
 } as const
@@ -116,7 +116,8 @@ for (const failure of ['missing', 'exit', 'timeout'] as const) test(`Linux clipb
   const ui = await $.ui.mount(mount)
   await ui.press({ key: 'html0' })
   expect(copies).toEqual([plain])
-  expect(toasts).toEqual(['Copied as plain text (CopyQ failed; install and start CopyQ in the graphical session)'])
+  const exit = { missing: ', exit 127', exit: ', exit 1', timeout: '' }[failure]
+  expect(toasts).toEqual([`Copied as plain text (CopyQ failed; install and start CopyQ in the graphical session${exit})`])
   await ui.unmount()
 })
 
@@ -229,7 +230,8 @@ for (const key of ['copy0', 'html0']) for (const failure of ['unavailable', 'ref
 test('the image helper gets each glyph at its terminal column, and the theme colors as RGB, on stdin', async () => {
   const text = '┌──┬──┐\n│苹│ab│\n└──┴──┘'
   const mac = imageCommand('macos', text, { foreground: '#cdd6f4', background: '#1e1e2e' })!
-  expect(mac.argv).toEqual(['/usr/bin/osascript', '-l', 'JavaScript', '-e', MAC_IMAGE_COPY])
+  expect(mac.argv).toEqual(jxa(MAC_IMAGE_COPY))
+  expect(mac.argv.filter((_, i) => mac.argv[i - 1] === '-e').every(line => new TextEncoder().encode(line).length <= 256)).toBe(true)
   const row = (s: string) => [...s].map((text, at) => ({ at, text }))
   expect(JSON.parse(mac.stdin)).toEqual({
     lines: [row('┌──┬──┐'), [{ at: 0, text: '│' }, { at: 1, text: '苹' }, { at: 3, text: '│' }, { at: 4, text: 'a' }, { at: 5, text: 'b' }, { at: 6, text: '│' }], row('└──┴──┘')],
@@ -281,7 +283,8 @@ for (const surface of ['terminal', 'desktop'] as const) for (const [backend, set
   await ui.press({ key: 'art0' })
   await ui.press({ key: 'png0' })
   expect(calls).toHaveLength(1)
-  expect(calls[0]!.argv.at(-1)).toBe(setup.script)
+  const argv = calls[0]!.argv
+  expect(setup.platform === 'macos' ? argv.filter((_, i) => argv[i - 1] === '-e').join('\n') : argv.at(-1)).toBe(setup.script)
   const drawn = JSON.parse(calls[0]!.input).lines.map((glyphs: { text: string }[]) => glyphs.map(g => g.text).join(''))
   expect(copies[0]).toContain('```')
   expect(drawn.join('\n')).not.toContain('`')
@@ -322,6 +325,19 @@ test('a failed image copy falls back to the drawn text and says why', async ($, 
   await ui.press({ key: 'png0' })
   expect(copies[0]).toContain('│ 苹果 │')
   expect(toasts).toEqual(['Copied as plain text (Cannot draw image)'])
+  await ui.unmount()
+})
+
+test('a killed image helper with no stderr names its exit code', async ($, on) => {
+  clipboardEnv(on, 'macos')
+  on('process.run', () => runResult(137))
+  const copies = recordCopies(on)
+  const toasts = recordToasts(on)
+  await startSession($, on)
+  const ui = await $.ui.mount({ ...mount, props: { text: figures, isFirstOfReply: true } })
+  await ui.press({ key: 'png0' })
+  expect(copies[0]).toContain('│ 苹果 │')
+  expect(toasts).toEqual(['Copied as plain text (macOS image helper failed, exit 137)'])
   await ui.unmount()
 })
 
