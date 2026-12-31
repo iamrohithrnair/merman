@@ -521,7 +521,7 @@ const runHelper = async ($: EngineInterface, backend: ClipboardBackend, build: (
   if (backend === 'windows' && !systemRoot) return command.failure
   const result = await $.process.run(command.argv, { stdin: command.stdin, timeoutMs: backend === 'windows' ? 15000 : 5000 }).catch(() => null)
   if (!result) return command.failure
-  return result.exitCode === 0 ? null : result.stderr.trim() || command.failure
+  return result.exitCode === 0 ? null : result.stderr.trim() || `${command.failure}, exit ${result.exitCode}`
 }
 
 const richCommand = (style: Style, backend: ClipboardBackend, content: string, rich: (() => string) | 'png') => (systemRoot?: string): HelperCommand => rich === 'png'
